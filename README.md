@@ -31,11 +31,11 @@ Because the phone app and bot-to-bot deliveries find the Bot Chat by its title, 
 hermes plugins install albertocvrrbs/hermes-bot-chat-new --enable
 ```
 
-Reload the page. The Webapp copies the `desktop/` half automatically. The `/newchat` server command loads the next time the backend starts (`hermes gateway restart`, or restart the dashboard service).
+Reload the page, then turn the desktop half on once: **Capabilities → Plugins → Bot Chat /new → Desktop** switch. Hermes ships the desktop half of every agent+desktop package switched off until you enable it, and in the Webapp that choice is saved per browser. The `/newchat` server command loads the next time the backend starts (`hermes gateway restart`, or restart the dashboard service).
 
 ### Hermes Desktop
 
-Click **[Install in Hermes](hermes://plugin/install?repo=albertocvrrbs/hermes-bot-chat-new&enable=1)**, or open `hermes://plugin/install?repo=albertocvrrbs/hermes-bot-chat-new&enable=1`. The app asks you to confirm and lets you pick which halves to install.
+Click **[Install in Hermes](hermes://plugin/install?repo=albertocvrrbs/hermes-bot-chat-new&enable=1)**, or open `hermes://plugin/install?repo=albertocvrrbs/hermes-bot-chat-new&enable=1`. The app asks you to confirm and lets you pick which halves to install. With "Enable after install" checked, the desktop half is switched on too. Otherwise turn it on in **Capabilities → Plugins**.
 
 If Desktop connects to a **remote** backend, install the plugin on the backend with the command above (for `/newchat`) and put the desktop half on your computer too. The deep link does that, or you can copy `desktop/plugin.js` to:
 

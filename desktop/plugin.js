@@ -28,7 +28,21 @@ const CANONICAL_TITLE = 'Bot Chat'
 // the phone behave the same.
 const NEW_COMMAND = /^\/(new|reset|newchat)\s*$/i
 
+// Per-call ceiling. A busy backend can take many seconds per RPC; without a
+// ceiling a hung call would leave `inflight` set and swallow every later /new.
+const RPC_TIMEOUT_MS = 45_000
+
 let inflight = false
+
+function withTimeout(promise, label, ms = RPC_TIMEOUT_MS) {
+  let timer = null
+
+  const timeout = new Promise((_, reject) => {
+    timer = window.setTimeout(() => reject(new Error(`${label} timed out after ${Math.round(ms / 1000)}s`)), ms)
+  })
+
+  return Promise.race([promise, timeout]).finally(() => window.clearTimeout(timer))
+}
 
 function pad(n) {
   return String(n).padStart(2, '0')
@@ -61,7 +75,7 @@ async function resolveRoute(profile) {
   let routes = []
 
   try {
-    routes = (await host.profileRoutes()) || []
+    routes = (await withTimeout(host.profileRoutes(), 'profileRoutes', 15_000)) || []
   } catch {
     return null
   }
@@ -81,10 +95,13 @@ function makeRpc(route) {
         ? { ...params, profile: route.targetProfile || route.profile }
         : params
 
-      return host.requestProfile(route, method, scoped, 60_000, { spawnPriority: 'foreground' })
+      return withTimeout(
+        host.requestProfile(route, method, scoped, RPC_TIMEOUT_MS, { spawnPriority: 'foreground' }),
+        method
+      )
     }
 
-    return host.request(method, params)
+    return withTimeout(host.request(method, params), method)
   }
 }
 
@@ -143,14 +160,28 @@ async function startFreshBotChat() {
     return false
   }
 
-  const route = await resolveRoute(profile)
+  // Route inventory and the registry lookup are independent: run them side
+  // by side (each can take seconds on a busy backend). The active-gateway
+  // lookup is authoritative unless the bot lives on another connection.
+  const activeConnection = String(read(host.state.connectionId) || '')
+  const [route, activeLookup] = await Promise.all([
+    resolveRoute(profile),
+    findCanonical(makeRpc(null), profile, storedId).catch(() => null)
+  ])
+  const remote = Boolean(route && activeConnection && route.connectionId !== activeConnection)
   const rpc = makeRpc(route)
-  const canonical = await findCanonical(rpc, profile, storedId)
+  const canonical = remote ? await findCanonical(rpc, profile, storedId) : activeLookup
 
   if (!canonical) {
     // Not a Bot Chat: let /new behave normally.
     return false
   }
+
+  host.notify({
+    kind: 'info',
+    title: 'Starting a new Bot Chat',
+    message: 'Archiving this conversation and opening a fresh one…'
+  })
 
   // A running turn would keep writing into the chat we are about to retire.
   if (runtimeId && (read(host.state.busyBySession) || {})[runtimeId]) {
@@ -181,30 +212,39 @@ async function startFreshBotChat() {
   // 3. Mint the new canonical Bot Chat exactly like hermes-bots does:
   //    born hidden, following the profile's current config, titled eagerly
   //    so the row exists before anything else can race it.
-  const created = await rpc('session.create', {
-    profile,
-    title: CANONICAL_TITLE,
-    hidden: true,
-    follow_profile_config: true
-  })
-
-  const newRuntime = created?.session_id
-  const newStored = created?.stored_session_id
-
-  if (newRuntime) {
-    await rpc('session.title', { session_id: newRuntime, title: CANONICAL_TITLE })
-  }
-
-  if (newStored && typeof host.openSession === 'function') {
-    await host.openSession(newStored, {
-      ...(route ? { route } : {}),
+  try {
+    const created = await rpc('session.create', {
       profile,
-      intent: 'main',
-      keepAllProfilesScope: Boolean(route),
-      workspaceMode: 'bots',
-      workspaceOwnerKey: ownerKey(route, profile),
-      tabTitle: CANONICAL_TITLE
+      title: CANONICAL_TITLE,
+      hidden: true,
+      follow_profile_config: true
     })
+
+    const newRuntime = created?.session_id
+    const newStored = created?.stored_session_id
+
+    if (newRuntime) {
+      await rpc('session.title', { session_id: newRuntime, title: CANONICAL_TITLE })
+    }
+
+    if (newStored && typeof host.openSession === 'function') {
+      await host.openSession(newStored, {
+        ...(route ? { route } : {}),
+        profile,
+        intent: 'main',
+        keepAllProfilesScope: Boolean(route),
+        workspaceMode: 'bots',
+        workspaceOwnerKey: ownerKey(route, profile),
+        tabTitle: CANONICAL_TITLE
+      })
+    }
+  } catch (error) {
+    // The old chat is already archived, so the bot has no Bot Chat right now;
+    // opening the bot from the Bots list creates the fresh one.
+    throw new Error(
+      `The previous chat was archived, but opening the new one failed (${String(error?.message || error)}). ` +
+        'Click the bot in the Bots list to open its fresh Bot Chat.'
+    )
   }
 
   return true
@@ -230,6 +270,12 @@ export default {
           }
 
           if (inflight) {
+            host.notify({
+              kind: 'info',
+              title: 'Already on it',
+              message: 'A new Bot Chat is still being prepared.'
+            })
+
             return null
           }
 

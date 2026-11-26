@@ -5,7 +5,7 @@
 name: bot-chat-new
 label: Bot Chat /new
 description: Makes /new in a Bot Mode "Bot Chat" start a fresh conversation like Telegram's /new, instead of compacting. The previous chat is archived with all its messages.
-version: 1.0.0
+version: 1.0.1
 author: albertocvrrbs
 manifest_version: 1
 provides_tools: []
