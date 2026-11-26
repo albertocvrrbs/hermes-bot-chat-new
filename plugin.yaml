@@ -1,0 +1,14 @@
+# Bot Chat /new: Telegram-style /new for Hermes Bot Mode.
+# desktop/plugin.js makes /new and /reset in a Bot Chat start a fresh chat
+# (the old one is archived, never deleted); __init__.py adds the server-side
+# /newchat command for clients without the desktop half.
+name: bot-chat-new
+label: Bot Chat /new
+description: Makes /new in a Bot Mode "Bot Chat" start a fresh conversation like Telegram's /new, instead of compacting. The previous chat is archived with all its messages.
+version: 1.0.0
+author: albertocvrrbs
+manifest_version: 1
+provides_tools: []
+provides_hooks: []
+provides_middleware: []
+requires_env: []
